@@ -1,6 +1,6 @@
 /* eslint-disable no-underscore-dangle */
 
-import type { AnalyticsBrowser, Plugin } from '@segment/analytics-next';
+import type { AnalyticsBrowser, InitOptions, Plugin } from '@segment/analytics-next';
 import type Plausible from 'plausible-tracker';
 
 import {
@@ -137,6 +137,23 @@ export class Analytics {
         }
 
         const { settings, options } = this.config!.segment;
+        const loadOptions: InitOptions = {
+            integrations: this.integrations,
+            cookie: {
+                domain: document.location.host,
+            },
+            ...options,
+        };
+
+        // Library counters go to api.segment.io/v1/m. Nothing reads them.
+        // sampleRate 0 stops that request. Our plugin still sends the events.
+        loadOptions.updateCDNSettings = (cdnSettings) => ({
+            ...cdnSettings,
+            metrics: {
+                ...cdnSettings.metrics,
+                sampleRate: 0,
+            },
+        });
 
         this.segment?.load(
             {
@@ -153,13 +170,7 @@ export class Analytics {
                     ...(settings.plugins || []),
                 ].filter((value): value is Plugin => value !== null),
             },
-            {
-                integrations: this.integrations,
-                cookie: {
-                    domain: document.location.host,
-                },
-                ...options,
-            },
+            loadOptions,
         );
     }
 
