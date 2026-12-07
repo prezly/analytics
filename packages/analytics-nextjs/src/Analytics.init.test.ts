@@ -247,6 +247,8 @@ it('loads Segment on first-party consent so a queued page can leave', async () =
 });
 
 it('passes the pre-consent anonymous id into Segment once consent allows it', async () => {
+    window.localStorage.clear();
+    document.cookie = 'ajs_anonymous_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     const { AnalyticsBrowser } = await import('@segment/analytics-next');
     jest.spyOn(AnalyticsBrowser.prototype, 'load').mockResolvedValue([undefined, undefined] as never);
     jest.spyOn(getApiUrlModule, 'getApiUrl').mockReturnValue('https://a.prezly.test');
@@ -284,4 +286,71 @@ it('passes the pre-consent anonymous id into Segment once consent allows it', as
     });
 
     expect(setAnonymousId).toHaveBeenCalledWith(body.anonymousId);
+});
+
+it('keeps a returning visitor anonymous id when the banner calls back later', async () => {
+    const savedId = '11111111-1111-4111-8111-111111111111';
+    const { AnalyticsBrowser } = await import('@segment/analytics-next');
+    jest.spyOn(AnalyticsBrowser.prototype, 'load').mockResolvedValue([undefined, undefined] as never);
+    jest.spyOn(getApiUrlModule, 'getApiUrl').mockReturnValue('https://a.prezly.test');
+    global.navigator.sendBeacon = jest.fn(() => true);
+    window.localStorage.setItem('ajs_anonymous_id', savedId);
+    document.cookie = `ajs_anonymous_id=${savedId}`;
+
+    const analytics = new Analytics();
+    await analytics.init({
+        trackingPolicy: TrackingPolicy.NORMAL,
+        meta: { newsroom: NEWSROOM },
+        plausible: false,
+        segment: {
+            settings: {
+                writeKey: 'wk_test',
+            },
+        },
+    });
+
+    await analytics.page();
+    const beacon = (global.navigator.sendBeacon as jest.Mock).mock.calls.find(([url]) =>
+        String(url).includes('/track/p'),
+    );
+    const body = JSON.parse(await readBlob(beacon[1] as Blob)) as { anonymousId: string };
+    await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+    });
+    const setAnonymousId = jest
+        .spyOn(analytics.segment!, 'setAnonymousId')
+        .mockResolvedValue(undefined);
+
+    analytics.setConsent({
+        categories: [ConsentCategory.NECESSARY, ConsentCategory.THIRD_PARTY_COOKIES],
+    });
+    await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+    });
+
+    expect(body.anonymousId).toBe(savedId);
+    expect(setAnonymousId).not.toHaveBeenCalled();
+    window.localStorage.clear();
+    document.cookie = 'ajs_anonymous_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+});
+
+it('sends nothing when Segment is turned off', async () => {
+    jest.spyOn(getApiUrlModule, 'getApiUrl').mockReturnValue('https://a.prezly.test');
+    global.navigator.sendBeacon = jest.fn();
+    const sendBeacon = jest.spyOn(global.navigator, 'sendBeacon');
+
+    const analytics = new Analytics();
+    await analytics.init({
+        trackingPolicy: TrackingPolicy.NORMAL,
+        meta: { newsroom: NEWSROOM },
+        plausible: false,
+        segment: false,
+        consent: {
+            categories: [ConsentCategory.NECESSARY, ConsentCategory.FIRST_PARTY_ANALYTICS],
+        },
+    });
+
+    await analytics.page();
+
+    expect(prezlyBeaconCalls(sendBeacon)).toHaveLength(0);
 });

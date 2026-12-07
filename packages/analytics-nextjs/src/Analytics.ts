@@ -13,7 +13,12 @@ import {
     getTrackingPermissions,
     startsPrezlyBeforeCookieConsent,
 } from './lib/getTrackingPermissions';
-import { logToConsole, normalizePrezlyMetaPlugin, sendEventToPrezlyPlugin, sendPrezlyBeacon } from './plugins';
+import {
+    logToConsole,
+    normalizePrezlyMetaPlugin,
+    sendEventToPrezlyPlugin,
+    sendPrezlyBeacon,
+} from './plugins';
 import {
     type Config,
     type Consent,
@@ -22,6 +27,49 @@ import {
     type PrezlyMeta,
     TrackingPolicy,
 } from './types';
+
+const ANONYMOUS_ID_KEY = 'ajs_anonymous_id';
+
+function readAnonymousIdStore(): string | null {
+    try {
+        const fromStorage = window.localStorage.getItem(ANONYMOUS_ID_KEY);
+        if (fromStorage) {
+            return fromStorage;
+        }
+    } catch {
+        // Storage can throw in private mode. The cookie is the other copy.
+    }
+
+    const match = document.cookie.match(/(?:^|;\s*)ajs_anonymous_id=([^;]*)/);
+    if (!match) {
+        return null;
+    }
+
+    return decodeURIComponent(match[1]);
+}
+
+function readPersistedAnonymousId(): string | undefined {
+    const stored = readAnonymousIdStore();
+    if (!stored) {
+        return undefined;
+    }
+
+    const unquoted = stored.replace(/^"|"$/g, '');
+    return unquoted || undefined;
+}
+
+function createMemoryAnonymousId(): string {
+    const cryptoApi = globalThis.crypto;
+    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+        return cryptoApi.randomUUID();
+    }
+
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+        const random = Math.floor(Math.random() * 16);
+        const value = character === 'x' ? random : (random % 4) + 8;
+        return value.toString(16);
+    });
+}
 
 export class Analytics {
     /* eslint-disable @typescript-eslint/naming-convention */
@@ -41,6 +89,8 @@ export class Analytics {
     private segmentLoadStarted = false;
 
     private memoryAnonymousId: string | undefined;
+
+    private anonymousIdAlreadyPersisted = false;
 
     private promises: {
         segmentInit?: Promise<void>;
@@ -170,10 +220,11 @@ export class Analytics {
             },
         });
 
-        if (this.memoryAnonymousId) {
-            // Same id as the beacon that already left, so the visit stays one person
-            // after consent. The cookie is written here, not before consent.
-            void this.segment?.setAnonymousId(this.memoryAnonymousId);
+        if (this.memoryAnonymousId && !this.anonymousIdAlreadyPersisted) {
+            // Same id as the beacon that already left, so a new visit stays one person
+            // after consent. A returning visitor already has this id stored, and
+            // replacing it would split their history. The cookie is written here.
+            this.segment?.setAnonymousId(this.memoryAnonymousId);
         }
 
         this.segment?.load(
@@ -286,7 +337,12 @@ export class Analytics {
     }
 
     private canSendPrezlyBeforeSegment(): boolean {
-        if (!this.consent || !this._meta?.newsroom || this.shouldLoadSegmentClient()) {
+        if (
+            !this.consent ||
+            !this._meta?.newsroom ||
+            this.config?.segment === false ||
+            this.shouldLoadSegmentClient()
+        ) {
             return false;
         }
 
@@ -304,7 +360,7 @@ export class Analytics {
             this.sendDirectPrezlyBeacon(type, name, properties);
             // Queue the same call for Segment.io once consent loads the client.
             // Prezly is off on that copy so the beacon is not sent twice.
-            void this.promises.segmentInit?.then(() =>
+            this.promises.segmentInit?.then(() =>
                 this.callSegment(type, category, name, properties, false, callback),
             );
             return;
@@ -340,9 +396,15 @@ export class Analytics {
             : this.segment?.track(name, properties, callback);
     }
 
-    private sendDirectPrezlyBeacon(type: 'page' | 'track', name: string | undefined, properties: object) {
+    private sendDirectPrezlyBeacon(
+        type: 'page' | 'track',
+        name: string | undefined,
+        properties: object,
+    ) {
         if (!this.memoryAnonymousId) {
-            this.memoryAnonymousId = createMemoryAnonymousId();
+            const persistedAnonymousId = readPersistedAnonymousId();
+            this.anonymousIdAlreadyPersisted = Boolean(persistedAnonymousId);
+            this.memoryAnonymousId = persistedAnonymousId ?? createMemoryAnonymousId();
         }
 
         const page = {
@@ -377,17 +439,4 @@ export class Analytics {
     public user() {
         return this.segment?.instance?.user() ?? NULL_USER;
     }
-}
-
-function createMemoryAnonymousId(): string {
-    const cryptoApi = globalThis.crypto;
-    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
-        return cryptoApi.randomUUID();
-    }
-
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
-        const random = Math.floor(Math.random() * 16);
-        const value = character === 'x' ? random : (random % 4) + 8;
-        return value.toString(16);
-    });
 }
