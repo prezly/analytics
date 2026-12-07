@@ -9,7 +9,10 @@ import {
     NULL_USER,
 } from './constants';
 import { checkIsConsentEqual } from './lib/compareConsent';
-import { getTrackingPermissions } from './lib/getTrackingPermissions';
+import {
+    getTrackingPermissions,
+    startsPrezlyBeforeCookieConsent,
+} from './lib/getTrackingPermissions';
 import { logToConsole, normalizePrezlyMetaPlugin, sendEventToPrezlyPlugin } from './plugins';
 import {
     type Config,
@@ -34,6 +37,8 @@ export class Analytics {
     public plausible: ReturnType<typeof Plausible> | undefined;
 
     private config: Config | undefined;
+
+    private segmentLoadStarted = false;
 
     private promises: {
         segmentInit?: Promise<void>;
@@ -124,6 +129,13 @@ export class Analytics {
             });
         } else if (config.consent) {
             this.setConsent(config.consent);
+        } else if (startsPrezlyBeforeCookieConsent(config.trackingPolicy)) {
+            // OneTrust calls setConsent only after it loads. If that signal never
+            // arrives, Segment stays down and our beacon never leaves. Plausible
+            // does not wait.
+            this.setConsent({
+                categories: [ConsentCategory.NECESSARY],
+            });
         }
 
         if (config.meta) {
@@ -132,9 +144,11 @@ export class Analytics {
     };
 
     private async loadSegment() {
-        if (this.config?.segment === false) {
+        if (this.config?.segment === false || this.segmentLoadStarted) {
             return;
         }
+
+        this.segmentLoadStarted = true;
 
         const { settings, options } = this.config!.segment;
         const loadOptions: InitOptions = {

@@ -29,3 +29,24 @@ export function getTrackingPermissions({ consent, trackingPolicy }: Arg): Tracki
         canTrackToPlausible,
     };
 }
+
+/**
+ * These policies already allow our beacon with only the necessary category.
+ * Lenient is omitted because init grants every category on its own.
+ */
+export function startsPrezlyBeforeCookieConsent(trackingPolicy: TrackingPolicy): boolean {
+    switch (trackingPolicy) {
+        case TrackingPolicy.DEFAULT:
+        case TrackingPolicy.NORMAL:
+        case TrackingPolicy.DISABLED:
+            return true;
+        case TrackingPolicy.LENIENT:
+        case TrackingPolicy.STRICT:
+        case TrackingPolicy.CONSENT_TO_IDENTIFY:
+            return false;
+        default: {
+            const unreachable: never = trackingPolicy;
+            return unreachable;
+        }
+    }
+}
