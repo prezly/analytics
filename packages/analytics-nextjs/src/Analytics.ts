@@ -13,7 +13,7 @@ import {
     getTrackingPermissions,
     startsPrezlyBeforeCookieConsent,
 } from './lib/getTrackingPermissions';
-import { logToConsole, normalizePrezlyMetaPlugin, sendEventToPrezlyPlugin } from './plugins';
+import { logToConsole, normalizePrezlyMetaPlugin, sendEventToPrezlyPlugin, sendPrezlyBeacon } from './plugins';
 import {
     type Config,
     type Consent,
@@ -39,6 +39,8 @@ export class Analytics {
     private config: Config | undefined;
 
     private segmentLoadStarted = false;
+
+    private memoryAnonymousId: string | undefined;
 
     private promises: {
         segmentInit?: Promise<void>;
@@ -130,9 +132,8 @@ export class Analytics {
         } else if (config.consent) {
             this.setConsent(config.consent);
         } else if (startsPrezlyBeforeCookieConsent(config.trackingPolicy)) {
-            // OneTrust calls setConsent only after it loads. If that signal never
-            // arrives, Segment stays down and our beacon never leaves. Plausible
-            // does not wait.
+            // Lets the beacon leave before OneTrust calls back. Necessary alone
+            // does not start Segment, so no anonymous id is stored yet.
             this.setConsent({
                 categories: [ConsentCategory.NECESSARY],
             });
@@ -168,6 +169,12 @@ export class Analytics {
                 sampleRate: 0,
             },
         });
+
+        if (this.memoryAnonymousId) {
+            // Same id as the beacon that already left, so the visit stays one person
+            // after consent. The cookie is written here, not before consent.
+            void this.segment?.setAnonymousId(this.memoryAnonymousId);
+        }
 
         this.segment?.load(
             {
@@ -217,7 +224,7 @@ export class Analytics {
         }
 
         this.promises.segmentInit?.then(() => {
-            if (!this.segment?.instance && this.permissions.canLoadSegment) {
+            if (!this.segmentLoadStarted && this.shouldLoadSegmentClient()) {
                 this.loadSegment();
             }
 
@@ -252,9 +259,7 @@ export class Analytics {
                 });
             }),
 
-            this.promises.segmentInit?.then(() =>
-                this.segment?.page(category, name, props, callback),
-            ),
+            this.dispatch('page', category, name, props, callback),
         ]);
     };
 
@@ -268,9 +273,96 @@ export class Analytics {
                 });
             }),
 
-            this.promises.segmentInit?.then(() => this.segment?.track(event, props, callback)),
+            this.dispatch('track', undefined, event, props, callback),
         ]);
     };
+
+    private shouldLoadSegmentClient(): boolean {
+        if (!this.config || !this.consent || !this.config.segment) {
+            return false;
+        }
+
+        return this.permissions.canIdentify || this.permissions.canTrackToSegment;
+    }
+
+    private canSendPrezlyBeforeSegment(): boolean {
+        if (!this.consent || !this._meta?.newsroom || this.shouldLoadSegmentClient()) {
+            return false;
+        }
+
+        return this.permissions.canTrackToPrezly;
+    }
+
+    private async dispatch(
+        type: 'page' | 'track',
+        category: string | undefined,
+        name: string | undefined,
+        properties: object,
+        callback?: () => void,
+    ) {
+        if (this.canSendPrezlyBeforeSegment()) {
+            this.sendDirectPrezlyBeacon(type, name, properties);
+            // Queue the same call for Segment.io once consent loads the client.
+            // Prezly is off on that copy so the beacon is not sent twice.
+            void this.promises.segmentInit?.then(() =>
+                this.callSegment(type, category, name, properties, false, callback),
+            );
+            return;
+        }
+
+        await this.promises.segmentInit?.then(() =>
+            this.callSegment(type, category, name, properties, undefined, callback),
+        );
+    }
+
+    private callSegment(
+        type: 'page' | 'track',
+        category: string | undefined,
+        name: string | undefined,
+        properties: object,
+        prezly: boolean | undefined,
+        callback?: () => void,
+    ) {
+        const options = prezly === undefined ? undefined : { integrations: { Prezly: prezly } };
+
+        if (type === 'page') {
+            return options
+                ? this.segment?.page(category, name, properties, options, callback)
+                : this.segment?.page(category, name, properties, callback);
+        }
+
+        if (!name) {
+            return undefined;
+        }
+
+        return options
+            ? this.segment?.track(name, properties, options, callback)
+            : this.segment?.track(name, properties, callback);
+    }
+
+    private sendDirectPrezlyBeacon(type: 'page' | 'track', name: string | undefined, properties: object) {
+        if (!this.memoryAnonymousId) {
+            this.memoryAnonymousId = createMemoryAnonymousId();
+        }
+
+        const page = {
+            path: window.location.pathname,
+            referrer: document.referrer,
+            search: window.location.search,
+            title: document.title,
+            url: window.location.href,
+        };
+
+        sendPrezlyBeacon({
+            type,
+            event: type === 'track' ? name : undefined,
+            anonymousId: this.memoryAnonymousId,
+            properties,
+            prezly: this.meta,
+            context: { page },
+            integrations: { Prezly: true },
+        });
+    }
 
     public identify = async (userId: string, traits: object = {}, callback?: () => void) => {
         this.identity = { userId, traits };
@@ -285,4 +377,17 @@ export class Analytics {
     public user() {
         return this.segment?.instance?.user() ?? NULL_USER;
     }
+}
+
+function createMemoryAnonymousId(): string {
+    const cryptoApi = globalThis.crypto;
+    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+        return cryptoApi.randomUUID();
+    }
+
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+        const random = Math.floor(Math.random() * 16);
+        const value = character === 'x' ? random : (random % 4) + 8;
+        return value.toString(16);
+    });
 }

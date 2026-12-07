@@ -13,24 +13,32 @@ const ENDPOINTS_BY_TYPE: Record<SegmentEvent['type'], string | null> = {
     screen: null,
 };
 
+export function sendPrezlyBeacon(event: SegmentEvent & { prezly?: PrezlyMeta }): void {
+    const endpoint = ENDPOINTS_BY_TYPE[event.type];
+    const newsroomUuid = event.prezly?.newsroom;
+
+    if (!endpoint || !newsroomUuid) {
+        return;
+    }
+
+    const payload = {
+        ...event,
+        writeKey: newsroomUuid,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json',
+    });
+
+    navigator.sendBeacon(`${getApiUrl()}${endpoint}`, blob);
+}
+
 export function sendEventToPrezlyPlugin(): Plugin {
     async function apply(ctx: Context) {
-        const endpoint = ENDPOINTS_BY_TYPE[ctx.event.type];
         const shouldSendToPrezly = ctx.event.integrations?.Prezly !== false;
         const newsroomUuid = 'prezly' in ctx.event && (ctx.event.prezly as PrezlyMeta).newsroom;
 
-        if (shouldSendToPrezly && endpoint && newsroomUuid) {
-            const payload = {
-                ...ctx.event,
-                // TODO: Prezly Analytics app should be able to take the newsroom UUID from the `prezly` property
-                writeKey: newsroomUuid,
-            };
-
-            const blob = new Blob([JSON.stringify(payload, null, 2)], {
-                type: 'application/json',
-            });
-
-            navigator.sendBeacon(`${getApiUrl()}${endpoint}`, blob);
+        if (shouldSendToPrezly && newsroomUuid) {
+            sendPrezlyBeacon(ctx.event as SegmentEvent & { prezly?: PrezlyMeta });
         }
 
         return ctx;

@@ -38,11 +38,11 @@ export function startsPrezlyBeforeCookieConsent(trackingPolicy: TrackingPolicy):
     switch (trackingPolicy) {
         case TrackingPolicy.DEFAULT:
         case TrackingPolicy.NORMAL:
-        case TrackingPolicy.DISABLED:
             return true;
         case TrackingPolicy.LENIENT:
         case TrackingPolicy.STRICT:
         case TrackingPolicy.CONSENT_TO_IDENTIFY:
+        case TrackingPolicy.DISABLED:
             return false;
         default: {
             const unreachable: never = trackingPolicy;
