@@ -10,6 +10,15 @@ function mockBeacon() {
     return jest.spyOn(global.navigator, 'sendBeacon');
 }
 
+function readBlob(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(blob);
+    });
+}
+
 async function initLive(
     trackingPolicy: TrackingPolicy,
     segment: false | { settings: { writeKey: string } } = { settings: { writeKey: '' } },
@@ -40,14 +49,10 @@ it('sends one page beacon for normal and does not store an anonymous id', async 
     const calls = sendBeacon.mock.calls.filter(([url]) => String(url).includes('/track/p'));
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('https://a.prezly.test/track/p');
-    const body = JSON.parse(
-        await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsText(calls[0][1] as Blob);
-        }),
-    ) as { anonymousId: string; writeKey: string };
+    const body = JSON.parse(await readBlob(calls[0][1] as Blob)) as {
+        anonymousId: string;
+        writeKey: string;
+    };
     expect(body.writeKey).toBe(NEWSROOM);
     expect(body.anonymousId.length).toBeGreaterThan(0);
     expect(window.localStorage.getItem('ajs_anonymous_id')).toBeNull();
@@ -99,4 +104,78 @@ it('loads Segment once when third-party consent includes a write key', async () 
     expect(loadSpy).toHaveBeenCalledTimes(1);
     const options = loadSpy.mock.calls[0][1] as { integrations?: { 'Segment.io'?: boolean } };
     expect(options.integrations?.['Segment.io']).toBe(true);
+});
+
+it('sends Segment page context, with the canonical link and without the hash', async () => {
+    const sendBeacon = mockBeacon();
+    document.title = 'Story';
+    window.history.pushState({}, '', '/alternate-story?x=1#section');
+
+    const analytics = await initLive(TrackingPolicy.NORMAL);
+    await analytics.page();
+
+    const plain = JSON.parse(await readBlob(sendBeacon.mock.calls[0][1] as Blob)) as {
+        context: {
+            page: { path: string; referrer: string; search: string; title: string; url: string };
+        };
+    };
+    expect(plain.context.page).toEqual({
+        path: '/alternate-story',
+        referrer: '',
+        search: '?x=1',
+        title: 'Story',
+        url: 'http://localhost/alternate-story?x=1',
+    });
+
+    const link = document.createElement('link');
+    link.rel = 'canonical';
+    link.setAttribute('href', '/canonical-story');
+    document.head.appendChild(link);
+
+    const withCanonical = new Analytics();
+    await withCanonical.init({
+        trackingPolicy: TrackingPolicy.NORMAL,
+        meta: { newsroom: NEWSROOM },
+        plausible: false,
+        segment: { settings: { writeKey: '' } },
+    });
+    await withCanonical.page();
+
+    const canonical = JSON.parse(await readBlob(sendBeacon.mock.calls[1][1] as Blob)) as {
+        context: {
+            page: { path: string; referrer: string; search: string; title: string; url: string };
+        };
+    };
+    expect(canonical.context.page).toEqual({
+        path: '/canonical-story',
+        referrer: '',
+        search: '?x=1',
+        title: 'Story',
+        url: '/canonical-story?x=1',
+    });
+
+    link.remove();
+    window.history.pushState({}, '', '/');
+});
+
+it('reuses one anonymous id for page and track and does not store it', async () => {
+    const sendBeacon = mockBeacon();
+    window.localStorage.clear();
+    document.cookie = 'ajs_anonymous_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+
+    const analytics = await initLive(TrackingPolicy.NORMAL);
+    await analytics.page();
+    await analytics.track('Outbound link');
+
+    const pageBody = JSON.parse(await readBlob(sendBeacon.mock.calls[0][1] as Blob)) as {
+        anonymousId: string;
+    };
+    const trackBody = JSON.parse(await readBlob(sendBeacon.mock.calls[1][1] as Blob)) as {
+        anonymousId: string;
+    };
+    expect(sendBeacon.mock.calls[0][0]).toBe('https://a.prezly.test/track/p');
+    expect(sendBeacon.mock.calls[1][0]).toBe('https://a.prezly.test/track/t');
+    expect(pageBody.anonymousId).toBe(trackBody.anonymousId);
+    expect(window.localStorage.getItem('ajs_anonymous_id')).toBeNull();
+    expect(document.cookie).not.toContain('ajs_anonymous_id');
 });

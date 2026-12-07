@@ -21,6 +21,44 @@ import {
     TrackingPolicy,
 } from './types';
 
+function canonicalPath(canonicalUrl: string): string {
+    try {
+        return new URL(canonicalUrl).pathname;
+    } catch {
+        return canonicalUrl.startsWith('/') ? canonicalUrl : `/${canonicalUrl}`;
+    }
+}
+
+function canonicalPageUrl(canonicalUrl: string, search: string): string {
+    return canonicalUrl.includes('?') ? canonicalUrl : `${canonicalUrl}${search}`;
+}
+
+function urlWithoutHash(href: string): string {
+    const hashAt = href.indexOf('#');
+    return hashAt === -1 ? href : href.slice(0, hashAt);
+}
+
+// Same page fields Segment puts on context.page. The canonical link wins, and the hash is dropped.
+function segmentPageContext(): {
+    path: string;
+    referrer: string;
+    search: string;
+    title: string;
+    url: string;
+} {
+    const canonicalLink = document.querySelector('link[rel="canonical"]');
+    const canonicalUrl = canonicalLink?.getAttribute('href') || undefined;
+    const { href, pathname, search } = window.location;
+
+    return {
+        path: canonicalUrl ? canonicalPath(canonicalUrl) : pathname,
+        referrer: document.referrer,
+        search,
+        title: document.title,
+        url: canonicalUrl ? canonicalPageUrl(canonicalUrl, search) : urlWithoutHash(href),
+    };
+}
+
 export class Analytics {
     /* eslint-disable @typescript-eslint/naming-convention */
     private _identity: Identity | undefined;
@@ -37,6 +75,8 @@ export class Analytics {
     private config: Config | undefined;
 
     private segmentLoading = false;
+
+    private beaconAnonymousId: string | undefined;
 
     private promises: {
         segmentInit?: Promise<void>;
@@ -253,13 +293,11 @@ export class Analytics {
             return false;
         }
 
-        const page = {
-            path: window.location.pathname,
-            referrer: document.referrer,
-            search: window.location.search,
-            title: document.title,
-            url: window.location.href,
-        };
+        if (!this.beaconAnonymousId) {
+            const left = Math.random().toString(16).slice(2);
+            const right = Math.random().toString(16).slice(2);
+            this.beaconAnonymousId = left + right;
+        }
 
         navigator.sendBeacon(
             `${getApiUrl()}${type === 'page' ? '/track/p' : '/track/t'}`,
@@ -268,11 +306,11 @@ export class Analytics {
                     JSON.stringify(
                         {
                             type,
-                            anonymousId: `${Math.random().toString(16).slice(2)}${Math.random().toString(16).slice(2)}`,
+                            anonymousId: this.beaconAnonymousId,
                             event: type === 'track' ? eventName : undefined,
                             properties,
                             prezly: meta,
-                            context: { page },
+                            context: { page: segmentPageContext() },
                             writeKey: meta.newsroom,
                         },
                         null,
