@@ -9,6 +9,7 @@ import {
     NULL_USER,
 } from './constants';
 import { checkIsConsentEqual } from './lib/compareConsent';
+import { getApiUrl } from './lib/getApiUrl';
 import { getTrackingPermissions } from './lib/getTrackingPermissions';
 import { logToConsole, normalizePrezlyMetaPlugin, sendEventToPrezlyPlugin } from './plugins';
 import {
@@ -19,6 +20,44 @@ import {
     type PrezlyMeta,
     TrackingPolicy,
 } from './types';
+
+function canonicalPath(canonicalUrl: string): string {
+    try {
+        return new URL(canonicalUrl).pathname;
+    } catch {
+        return canonicalUrl.startsWith('/') ? canonicalUrl : `/${canonicalUrl}`;
+    }
+}
+
+function canonicalPageUrl(canonicalUrl: string, search: string): string {
+    return canonicalUrl.includes('?') ? canonicalUrl : `${canonicalUrl}${search}`;
+}
+
+function urlWithoutHash(href: string): string {
+    const hashAt = href.indexOf('#');
+    return hashAt === -1 ? href : href.slice(0, hashAt);
+}
+
+// Same page fields Segment puts on context.page. The canonical link wins, and the hash is dropped.
+function segmentPageContext(): {
+    path: string;
+    referrer: string;
+    search: string;
+    title: string;
+    url: string;
+} {
+    const canonicalLink = document.querySelector('link[rel="canonical"]');
+    const canonicalUrl = canonicalLink?.getAttribute('href') || undefined;
+    const { href, pathname, search } = window.location;
+
+    return {
+        path: canonicalUrl ? canonicalPath(canonicalUrl) : pathname,
+        referrer: document.referrer,
+        search,
+        title: document.title,
+        url: canonicalUrl ? canonicalPageUrl(canonicalUrl, search) : urlWithoutHash(href),
+    };
+}
 
 export class Analytics {
     /* eslint-disable @typescript-eslint/naming-convention */
@@ -34,6 +73,10 @@ export class Analytics {
     public plausible: ReturnType<typeof Plausible> | undefined;
 
     private config: Config | undefined;
+
+    private segmentLoading = false;
+
+    private beaconAnonymousId: string | undefined;
 
     private promises: {
         segmentInit?: Promise<void>;
@@ -124,6 +167,13 @@ export class Analytics {
             });
         } else if (config.consent) {
             this.setConsent(config.consent);
+        } else if (
+            config.trackingPolicy === TrackingPolicy.DEFAULT ||
+            config.trackingPolicy === TrackingPolicy.NORMAL
+        ) {
+            this.setConsent({
+                categories: [ConsentCategory.NECESSARY],
+            });
         }
 
         if (config.meta) {
@@ -132,9 +182,11 @@ export class Analytics {
     };
 
     private async loadSegment() {
-        if (this.config?.segment === false) {
+        if (this.config?.segment === false || this.segmentLoading) {
             return;
         }
+
+        this.segmentLoading = true;
 
         const { settings, options } = this.config!.segment;
         const loadOptions: InitOptions = {
@@ -203,7 +255,10 @@ export class Analytics {
         }
 
         this.promises.segmentInit?.then(() => {
-            if (!this.segment?.instance && this.permissions.canLoadSegment) {
+            if (
+                !this.segment?.instance &&
+                (this.permissions.canIdentify || this.permissions.canTrackToSegment)
+            ) {
                 this.loadSegment();
             }
 
@@ -217,6 +272,57 @@ export class Analytics {
             }
         });
     };
+
+    private postWithoutSegment(
+        type: 'page' | 'track',
+        properties: object,
+        eventName?: string,
+    ): boolean {
+        const meta = this._meta;
+        if (
+            !this.consent ||
+            !meta ||
+            !meta.newsroom ||
+            this.config?.segment === false ||
+            this.segmentLoading ||
+            this.segment?.instance ||
+            this.permissions.canIdentify ||
+            this.permissions.canTrackToSegment ||
+            !this.permissions.canTrackToPrezly
+        ) {
+            return false;
+        }
+
+        if (!this.beaconAnonymousId) {
+            const left = Math.random().toString(16).slice(2);
+            const right = Math.random().toString(16).slice(2);
+            this.beaconAnonymousId = left + right;
+        }
+
+        navigator.sendBeacon(
+            `${getApiUrl()}${type === 'page' ? '/track/p' : '/track/t'}`,
+            new Blob(
+                [
+                    JSON.stringify(
+                        {
+                            type,
+                            anonymousId: this.beaconAnonymousId,
+                            event: type === 'track' ? eventName : undefined,
+                            properties,
+                            prezly: meta,
+                            context: { page: segmentPageContext() },
+                            writeKey: meta.newsroom,
+                        },
+                        null,
+                        2,
+                    ),
+                ],
+                { type: 'application/json' },
+            ),
+        );
+
+        return true;
+    }
 
     public alias = async (userId: string, previousId: string) => {
         await this.promises.segmentInit;
@@ -238,9 +344,14 @@ export class Analytics {
                 });
             }),
 
-            this.promises.segmentInit?.then(() =>
-                this.segment?.page(category, name, props, callback),
-            ),
+            this.promises.segmentInit?.then(() => {
+                if (this.postWithoutSegment('page', props)) {
+                    callback?.();
+                    return undefined;
+                }
+
+                return this.segment?.page(category, name, props, callback);
+            }),
         ]);
     };
 
@@ -254,7 +365,14 @@ export class Analytics {
                 });
             }),
 
-            this.promises.segmentInit?.then(() => this.segment?.track(event, props, callback)),
+            this.promises.segmentInit?.then(() => {
+                if (this.postWithoutSegment('track', props, event)) {
+                    callback?.();
+                    return undefined;
+                }
+
+                return this.segment?.track(event, props, callback);
+            }),
         ]);
     };
 
