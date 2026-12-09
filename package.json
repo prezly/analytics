@@ -17,11 +17,7 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
-    "release": "pnpm release:prepare && pnpm release:publish",
-    "release:preview": "pnpm release:prepare && pnpm release:publish:preview",
-    "release:prepare": "pnpm check",
-    "release:publish": "lerna publish",
-    "release:publish:preview": "lerna publish --distTag preview --push=false --gitTagVersion=false"
+    "release": "node -e \"console.error('Use the manual publish.yml GitHub workflow. See README.md.'); process.exit(1)\""
   },
   "repository": {
     "type": "git",
