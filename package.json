@@ -3,19 +3,20 @@
   "version": "0.1.0",
   "description": "Prezly Analytics package based on analytics-next by Segment",
   "private": true,
+  "packageManager": "pnpm@11.25.0",
   "scripts": {
-    "build": "npm run build -w packages/analytics-nextjs",
-    "watch": "concurrently --kill-others --names 'analytics-nextjs' 'npm run watch -w packages/analytics-nextjs'",
-    "lint": "npm run lint --workspaces",
-    "lint:fix": "npm run lint --workspaces -- --fix",
+    "build": "pnpm --filter @prezly/analytics-nextjs build",
+    "watch": "concurrently --kill-others --names 'analytics-nextjs' 'pnpm --filter @prezly/analytics-nextjs watch'",
+    "lint": "pnpm -r lint",
+    "lint:fix": "pnpm -r lint --fix",
     "prettier": "prettier --check './packages/**/*.(js|ts|tsx)'",
-    "prettier:fix": "npm run prettier -- --write --no-list-different",
-    "test": "npm run test --workspaces",
+    "prettier:fix": "pnpm prettier --write --no-list-different",
+    "test": "pnpm -r test",
     "typecheck": "tsc --noEmit --incremental",
-    "check": "npm run lint && npm run typecheck && npm run test",
-    "release": "npm run release:prepare && npm run release:publish",
-    "release:preview": "npm run release:prepare && npm run release:publish:preview",
-    "release:prepare": "npm run check",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "release": "pnpm release:prepare && pnpm release:publish",
+    "release:preview": "pnpm release:prepare && pnpm release:publish:preview",
+    "release:prepare": "pnpm check",
     "release:publish": "lerna publish",
     "release:publish:preview": "lerna publish --distTag preview --push=false --gitTagVersion=false"
   },
@@ -29,9 +30,6 @@
     "url": "https://github.com/prezly/analytics/issues"
   },
   "homepage": "https://github.com/prezly/analytics#readme",
-  "workspaces": [
-    "packages/*"
-  ],
   "devDependencies": {
     "@prezly/eslint-config": "5.4.5",
     "@prezly/sdk": "21.23.0",
@@ -47,8 +45,5 @@
     "rimraf": "3.0.2",
     "ts-jest": "28.0.8",
     "typescript": "5.7.3"
-  },
-  "optionalDependencies": {
-    "@nx/nx-linux-x64-gnu": "18.0.4"
   }
 }
