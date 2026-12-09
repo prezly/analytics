@@ -35,7 +35,6 @@
   "homepage": "https://github.com/prezly/analytics#readme",
   "devDependencies": {
     "@prezly/eslint-config": "5.4.5",
-    "@prezly/sdk": "21.23.0",
     "@types/jest": "28.1.8",
     "concurrently": "7.6.0",
     "eslint": "8.57.1",

@@ -11,9 +11,6 @@ importers:
       '@prezly/eslint-config':
         specifier: 5.4.5
         version: 5.4.5(eslint-plugin-react-hooks@4.6.0(eslint@8.57.1))(eslint-plugin-react@7.37.5(eslint@8.57.1))(eslint@8.57.1)(postcss@8.5.34)(prettier@3.10.2)(stylelint@16.26.1(typescript@5.7.3))(typescript@5.7.3)
-      '@prezly/sdk':
-        specifier: 21.23.0
-        version: 21.23.0
       '@types/jest':
         specifier: 28.1.8
         version: 28.1.8
@@ -679,10 +676,6 @@ packages:
 
   '@prezly/progress-promise@2.0.1':
     resolution: {integrity: sha512-uKBTA1gZ90ckKK/4wVoVORC3VUTkOgFwhZWwWsceKxVoAgDxqS5s0NXP5V7J+niEdvCkcoEVeCc25kCs+Hr/uQ==}
-
-  '@prezly/sdk@21.23.0':
-    resolution: {integrity: sha512-e0wN3dhxFGJESIiloxDP4peoFBKPz22CgoqtS0MUocvXluVQnHH23712SS4Qu43McbKwr3K32ubZjnAGxDuBVA==}
-    engines: {node: '>= 16'}
 
   '@prezly/sdk@23.20.0':
     resolution: {integrity: sha512-D4sOUkqoRyKJ4vKruJTeZE2MyBF0bjPKX790PGpXow9H7R+B8gYXAc6VH86VPpQcB66jVtZJSN3vIOK57awzTw==}
@@ -5678,12 +5671,6 @@ snapshots:
       - typescript
 
   '@prezly/progress-promise@2.0.1': {}
-
-  '@prezly/sdk@21.23.0':
-    dependencies:
-      '@prezly/progress-promise': 2.0.1
-      '@prezly/uploads': 0.2.1
-      query-string: 6.14.1
 
   '@prezly/sdk@23.20.0':
     dependencies:
