@@ -15,10 +15,10 @@ This library is an easy plug-and-play solution to enable Prezly Analytics on you
 
 # Adding the library to your application
 
-## npm
+## pnpm
 
 ```Shell
-npm install --save @prezly/analytics-nextjs
+pnpm add @prezly/analytics-nextjs
 ```
 
 ## Install into your Next.js application
