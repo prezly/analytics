@@ -4,6 +4,11 @@
   "description": "Prezly Analytics package for Next.js",
   "main": "build/index.js",
   "types": "build/index.d.ts",
+  "files": [
+    "build",
+    "src",
+    "!src/**/*.test.ts"
+  ],
   "scripts": {
     "clean": "rimraf build/* *.tsbuildinfo",
     "version:output": "echo \"export const version = '\"$npm_package_version\"';\" > src/version.ts && git add src/version.ts",
