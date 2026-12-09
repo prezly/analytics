@@ -15,7 +15,7 @@
     "prettier": "prettier --check './packages/**/*.(js|ts|tsx)'",
     "prettier:fix": "pnpm prettier --write --no-list-different",
     "test": "pnpm -r test",
-    "typecheck": "tsc --noEmit --incremental",
+    "typecheck": "pnpm -r typecheck",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "release": "pnpm release:prepare && pnpm release:publish",
     "release:preview": "pnpm release:prepare && pnpm release:publish:preview",

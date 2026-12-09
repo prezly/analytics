@@ -12,6 +12,7 @@
     "build": "tsc --project .",
     "watch": "tsc --watch --preserveWatchOutput --project .",
     "lint": "eslint ./src --ext=.ts,.tsx",
+    "typecheck": "tsc --noEmit --project .",
     "test": "jest"
   },
   "keywords": [],
