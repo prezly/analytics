@@ -1,17 +1,23 @@
 {
   "name": "@prezly/analytics-nextjs",
-  "version": "4.3.1",
+  "version": "4.3.2",
   "description": "Prezly Analytics package for Next.js",
   "main": "build/index.js",
   "types": "build/index.d.ts",
+  "files": [
+    "build",
+    "src",
+    "!src/**/*.test.ts"
+  ],
   "scripts": {
     "clean": "rimraf build/* *.tsbuildinfo",
     "version:output": "echo \"export const version = '\"$npm_package_version\"';\" > src/version.ts && git add src/version.ts",
-    "prebuild": "npm run clean && npm run version:output",
-    "version": "npm run build",
+    "prebuild": "pnpm clean && pnpm version:output",
+    "version": "pnpm build",
     "build": "tsc --project .",
     "watch": "tsc --watch --preserveWatchOutput --project .",
     "lint": "eslint ./src --ext=.ts,.tsx",
+    "typecheck": "tsc --noEmit --project .",
     "test": "jest"
   },
   "keywords": [],

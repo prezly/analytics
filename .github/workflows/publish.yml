@@ -1,0 +1,124 @@
+name: Publish Analytics
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate packages without publishing (does not test OIDC authentication)
+        type: boolean
+        required: true
+        default: true
+      dist_tag:
+        description: npm release channel
+        type: choice
+        required: true
+        default: latest
+        options: [latest, next]
+
+# Serialize all channels and retries. Never cancel an in-progress partial release.
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+  NX_DAEMON: 'false'
+  NX_SKIP_NX_CACHE: 'true'
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DIST_TAG: ${{ inputs.dist_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          registry-url: https://registry.npmjs.org
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+          run_install: false
+      - run: pnpm install --frozen-lockfile
+      - name: Use OIDC-compatible npm
+        run: |
+          npm install --global npm@11.15.0 --ignore-scripts
+          node --version
+          npm --version
+          pnpm --version
+      - name: Test release safeguards
+        run: node --test .github/scripts/release-checks.mjs .github/scripts/release-tag-checks.mjs .github/scripts/github-release-checks.mjs
+      - name: Check committed versions match
+        run: node -e "import('./.github/scripts/release-tag.mjs').then((m) => console.log(m.readReleaseVersion()))"
+      - run: pnpm build
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Pack and validate consumer installation
+        run: node .github/scripts/release.mjs pack "$DIST_TAG"
+      # The build regenerates and stages src/version.ts, so compare against HEAD, not the index.
+      - name: Ensure checks did not change committed sources
+        run: |
+          git diff --exit-code HEAD
+          test -z "$(git status --porcelain)"
+      - name: Preserve validated tarballs for release diagnosis
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: .release/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+      - name: Check shared version and release Git tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release-tag.mjs check
+      - name: Publish dry run
+        if: inputs.dry_run
+        run: node .github/scripts/release.mjs dry-run "$DIST_TAG"
+      - name: Publish committed versions
+        if: ${{ !inputs.dry_run }}
+        run: node .github/scripts/release.mjs publish "$DIST_TAG"
+      - name: Verify registry installation
+        if: ${{ !inputs.dry_run }}
+        run: node .github/scripts/release.mjs verify "$DIST_TAG"
+
+  # Keep repository write access away from dependency lifecycle and build scripts.
+  tag:
+    name: Create Git tag and GitHub Release
+    needs: publish
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: npm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+      - name: Create release Git tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release-tag.mjs create
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+        run: node .github/scripts/github-release.mjs

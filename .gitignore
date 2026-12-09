@@ -32,3 +32,6 @@ dist/
 # test
 coverage/
 *.log
+
+# Validated release artifacts
+/.release/
