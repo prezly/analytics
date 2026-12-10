@@ -10,5 +10,5 @@ export function getApiUrl(): string {
         return 'http://analytics.prezly.test';
     }
 
-    return 'https://analytics.prezly.com';
+    return 'https://coral.prezly.com';
 }
