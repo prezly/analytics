@@ -49,7 +49,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          version: 11.29.1
           run_install: false
       - run: pnpm install --frozen-lockfile
       - name: Use OIDC-compatible npm
